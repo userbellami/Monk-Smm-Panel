@@ -1,16 +1,16 @@
-require('dotenv').config();
+// server.js
 const express = require('express');
 const bodyParser = require('body-parser');
 const axios = require('axios');
 const app = express();
-const PORT = process.env.PORT || 10000;
+const PORT = process.env.PORT || 3000;
 
-// --- CONFIGURATION ---
-const TINYPESA_API_KEY = process.env.TINYPESA_API_KEY; // from .env
-const PROVIDER_API_KEY = process.env.PROVIDER_API_KEY || 'YOUR_SMM_PROVIDER_API_KEY_HERE';
+// --- CONFIG ---
+const TINYPESA_API_KEY = process.env.TINYPESA_API_KEY;
+const PROVIDER_API_KEY = process.env.PROVIDER_API_KEY;
 const PROVIDER_API_URL = 'https://smmprovider.com/api/v2';
 
-// Simple in-memory database
+// In-memory database (replace with real DB for production)
 let db = { users: {}, orders: {} };
 
 app.use(bodyParser.json());
@@ -18,7 +18,7 @@ app.use(bodyParser.urlencoded({ extended: true }));
 
 // --- FRONTEND ---
 app.get('/', (req, res) => {
-    res.send(`<!DOCTYPE html>
+  res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -82,38 +82,49 @@ button:hover{background:#00FF41;color:#000;}
 
 <script>
 const c=document.getElementById('matrix'),ctx=c.getContext('2d');
-c.width=window.innerWidth;c.height=window.innerHeight;
+c.width=window.innerWidth;
+c.height=window.innerHeight;
 const s="MONK⛩️GAINS101010",f=16,col=c.width/f,d=Array(Math.floor(col)).fill(1);
-function draw(){ctx.fillStyle='rgba(0,0,0,0.05)';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#00FF41';ctx.font=f+'px monospace';d.forEach((y,i)=>{const t=s[Math.floor(Math.random()*s.length)];ctx.fillText(t,i*f,y*f);if(y*f>c.height&&Math.random()>0.97)d[i]=0;d[i]++;});}
+function draw(){ctx.fillStyle='rgba(0,0,0,0.05)';ctx.fillRect(0,0,c.width,c.height);
+ctx.fillStyle='#00FF41';ctx.font=f+'px monospace';
+d.forEach((y,i)=>{const t=s[Math.floor(Math.random()*s.length)];ctx.fillText(t,i*f,y*f);if(y*f>c.height&&Math.random()>0.97)d[i]=0;d[i]++;});}
 setInterval(draw,35);
 
 async function depositFunds(){
-    const phone=document.getElementById('userPhone').value,
-          amount=document.getElementById('depositAmt').value;
-    document.getElementById('log').innerText="Requesting M-Pesa STK Push...";
-    const res = await fetch('/api/deposit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount,phone})});
-    const data = await res.json();
-    alert(data.message);
+  const phone=document.getElementById('userPhone').value;
+  const amount=document.getElementById('depositAmt').value;
+  document.getElementById('log').innerText="Requesting M-Pesa STK Push...";
+  const res = await fetch('/api/deposit',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({amount,phone})
+  });
+  const data = await res.json();
+  alert(data.success ? "Check your phone for M-Pesa PIN prompt!" : "STK Push failed!");
 }
 
 async function placeOrder(){
-    const phone=document.getElementById('userPhone').value;
-    const res=await fetch('/api/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        phone,
-        service:document.getElementById('serviceType').value,
-        link:document.getElementById('targetLink').value,
-        qty:document.getElementById('quantity').value
-    })});
-    const data=await res.json();
-    document.getElementById('log').innerText=data.message;
-    if(data.orderID) alert("Your Order ID is: "+data.orderID);
+  const phone=document.getElementById('userPhone').value;
+  const res = await fetch('/api/order',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      phone,
+      service:document.getElementById('serviceType').value,
+      link:document.getElementById('targetLink').value,
+      qty:document.getElementById('quantity').value
+    })
+  });
+  const data = await res.json();
+  document.getElementById('log').innerText=data.message;
+  if(data.orderID) alert("Your Order ID is: "+data.orderID);
 }
 
 async function checkStatus(){
-    const id=document.getElementById('orderID').value;
-    const res=await fetch('/api/status/'+id);
-    const data=await res.json();
-    document.getElementById('log').innerText="Order Status: "+data.status;
+  const id=document.getElementById('orderID').value;
+  const res=await fetch('/api/status/'+id);
+  const data=await res.json();
+  document.getElementById('log').innerText="Order Status: "+data.status;
 }
 </script>
 </body>
@@ -122,46 +133,49 @@ async function checkStatus(){
 
 // --- API LOGIC ---
 app.post('/api/deposit', async (req,res)=>{
-    const {amount,phone} = req.body;
-    try{
-        await axios.post('https://tinypesa.com/api/v1/split/checkout',`amount=${amount}&msisdn=${phone}&account_no=MightyMonk`,{
-            headers:{
-                'ApiKey': TINYPESA_API_KEY,
-                'Content-Type':'application/x-www-form-urlencoded'
-            }
-        });
-        res.json({success:true,message:"Check your phone for M-Pesa STK push!"});
-    }catch(e){
-        console.error(e.message);
-        res.status(500).json({error:"TinyPesa Error"});
-    }
+  const {amount,phone}=req.body;
+  try{
+    const params = new URLSearchParams();
+    params.append('amount', amount);
+    params.append('msisdn', phone);
+    params.append('account_no','MightyMonk');
+
+    await axios.post('https://tinypesa.com/api/v1/split/checkout', params, {
+      headers:{'ApiKey':TINYPESA_API_KEY,'Content-Type':'application/x-www-form-urlencoded'}
+    });
+    res.json({success:true});
+  } catch(e){
+    console.error(e.response?.data || e);
+    res.status(500).json({success:false,error:"TinyPesa Error"});
+  }
 });
 
 app.post('/api/order', async (req,res)=>{
-    const {phone,service,link,qty} = req.body;
-    if(!db.users[phone]) db.users[phone] = {balance:0};
-    const user = db.users[phone];
-    const cost = (150/1000)*qty; // simple cost calc
-    if(user.balance<cost) return res.json({message:`❌ Insufficient Balance! Need ${cost} KES`});
-    const orderID = "MONK-"+Math.floor(Math.random()*9999);
-    user.balance -= cost;
-    db.orders[orderID] = {status:"Pending",link};
-    res.json({message:"✅ Order Sent Successfully!",orderID});
+  const {phone,service,link,qty}=req.body;
+  if(!db.users[phone]) db.users[phone] = {balance:0};
+  const cost=(150/1000)*qty; // example pricing
+  if(db.users[phone].balance < cost) return res.json({message:`❌ Insufficient Balance! Need ${cost} KES`});
+  
+  const orderID="MONK-"+Math.floor(Math.random()*9999);
+  db.users[phone].balance -= cost;
+  db.orders[orderID] = {status:"Pending",link};
+  res.json({message:"✅ Order Sent Successfully!",orderID});
 });
 
 app.post('/webhook', (req,res)=>{
-    const {ResultCode,Msisdn,Amount} = req.body;
-    if(ResultCode===0){
-        if(!db.users[Msisdn]) db.users[Msisdn]={balance:0};
-        db.users[Msisdn].balance += parseFloat(Amount);
-        console.log(`[PAYMENT] Added ${Amount} KES to ${Msisdn}`);
-    }
-    res.sendStatus(200);
+  const {ResultCode,Msisdn,Amount}=req.body;
+  if(ResultCode===0){
+    if(!db.users[Msisdn]) db.users[Msisdn]={balance:0};
+    db.users[Msisdn].balance+=parseFloat(Amount);
+    console.log(`[PAYMENT] Added ${Amount} KES to ${Msisdn}`);
+  }
+  res.sendStatus(200);
 });
 
-app.get('/api/status/:id', (req,res)=>{
-    const order = db.orders[req.params.id] || {status:"Not Found"};
-    res.json(order);
+app.get('/api/status/:id',(req,res)=>{
+  const order=db.orders[req.params.id] || {status:"Not Found"};
+  res.json(order);
 });
 
-app.listen(PORT,()=>console.log(`⛩️ Mighty Monk SMM Online on Port ${PORT}`));
+// --- START SERVER ---
+app.listen(PORT, ()=>console.log(`⛩️ Mighty Monk SMM Online on Port ${PORT}`));
